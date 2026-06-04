@@ -2,67 +2,103 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Trackify Admin Login</title>
   <style>
-    :root{--primary:#2e3b4e;--muted:#95a5a6;--accent:#3498db}
+    :root{--primary:#2e3b4e}
+    *{box-sizing:border-box}
     body{margin:0;font-family:Inter,Segoe UI,Arial;height:100vh;background:#f5f6f8;display:flex;align-items:center;justify-content:center}
-    .login-container{width:360px;background:#fff;padding:28px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,0.08);text-align:left}
-    .login-container h2{margin:0 0 12px;color:var(--primary)}
-    input{width:100%;padding:8px;border-radius:6px;border:1px solid #ddd;box-sizing:border-box;margin-bottom:12px}
-    .btn-primary{background:var(--primary);color:#fff;border:none;padding:10px 12px;border-radius:6px;cursor:pointer}
-    .btn-secondary{background:#fff;border:1px solid #ddd;padding:8px;border-radius:6px;cursor:pointer}
+    .card{width:360px;background:#fff;padding:32px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,0.08)}
+    .card h2{margin:0 0 24px;color:var(--primary);font-size:22px}
+    label{display:block;font-size:13px;color:#555;margin-bottom:4px}
+    input{width:100%;padding:9px 10px;border-radius:6px;border:1px solid #ddd;font-size:14px;margin-bottom:16px;outline:none;transition:border .15s}
+    input:focus{border-color:var(--primary)}
+    .btn-primary{width:100%;background:var(--primary);color:#fff;border:none;padding:11px;border-radius:6px;font-size:14px;cursor:pointer;font-weight:500}
+    .btn-primary:hover{opacity:.9}
+    .btn-primary:disabled{opacity:.6;cursor:not-allowed}
+    .error{color:#e74c3c;font-size:13px;margin-top:-10px;margin-bottom:12px;display:none}
+    #toastContainer{position:fixed;top:16px;right:16px;z-index:200;display:flex;flex-direction:column;gap:8px}
+    .toast{padding:10px 16px;border-radius:8px;color:#fff;font-size:13px;font-weight:500;opacity:1;transition:opacity .3s;max-width:300px;box-shadow:0 4px 14px rgba(0,0,0,0.18)}
+    .toast.error{background:#e74c3c}.toast.warn{background:#e67e22}
+    .toast.fade{opacity:0}
   </style>
 </head>
 <body>
-
-  <div class="login-container">
+  <div id="toastContainer"></div>
+  <div class="card">
     <h2>Admin Login</h2>
-    <input id="loginUsername" type="text" placeholder="Username">
-    <input id="loginPassword" type="password" placeholder="Password">
-    <div style="display:flex;justify-content:space-between">
-      <button id="loginBtn" class="btn-primary">Login</button>
-      <button id="loginHelp" class="btn-secondary">Help</button>
-    </div>
+    <label for="loginUsername">Username</label>
+    <input id="loginUsername" type="text" placeholder="username" autocomplete="username">
+    <label for="loginPassword">Password</label>
+    <input id="loginPassword" type="password" placeholder="password" autocomplete="current-password">
+    <button id="loginBtn" class="btn-primary">Login</button>
   </div>
 
   <script type="module">
-    document.addEventListener("DOMContentLoaded", () => {
-      import("https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js").then(({initializeApp}) => {
-        import("https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js").then(FB => {
-          const firebaseConfig = {
-            apiKey: "AIzaSyAqWEjPKI1mHEnw2zmClSblgTTGI1GY-Ao",
-            authDomain: "myfirstfirebase-d549e.firebaseapp.com",
-            projectId: "myfirstfirebase-d549e",
-            storageBucket: "myfirstfirebase-d549e.appspot.com",
-            messagingSenderId: "623028546718",
-            appId: "1:623028546718:web:0f6d80318e531cfa321f8f"
-          };
-          const app = initializeApp(firebaseConfig);
-          const db = FB.getFirestore(app);
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js";
+    import { getFirestore, doc, getDoc, updateDoc } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js";
 
-          const loginBtn = document.getElementById("loginBtn");
-          loginBtn.addEventListener("click", async () => {
-            const u = document.getElementById("loginUsername").value.trim();
-            const p = document.getElementById("loginPassword").value.trim();
-            if(!u || !p){ alert("Enter username and password."); return; }
-            try {
-              const adminRef = FB.doc(db,"admin","admin");
-              const snap = await FB.getDoc(adminRef);
-              if(!snap.exists()){ alert("Admin doc missing."); return; }
-              const data = snap.data();
-              if(u === data.username && p === data.password){
-                localStorage.setItem("trackifyAdmin","true");
-                window.location.href = "dashboard.html";
-              } else { alert("Invalid username or password."); }
-            } catch(e){ console.error(e); alert("Login error."); }
-          });
+    const firebaseConfig = {
+      apiKey: "AIzaSyAqWEjPKI1mHEnw2zmClSblgTTGI1GY-Ao",
+      authDomain: "myfirstfirebase-d549e.firebaseapp.com",
+      projectId: "myfirstfirebase-d549e",
+      storageBucket: "myfirstfirebase-d549e.appspot.com",
+      messagingSenderId: "623028546718",
+      appId: "1:623028546718:web:0f6d80318e531cfa321f8f"
+    };
+    const app = initializeApp(firebaseConfig);
+    const db  = getFirestore(app);
 
-          if(localStorage.getItem("trackifyAdmin")==="true") window.location.href="dashboard.html";
-        });
-      });
-    });
+    // Already logged in → skip straight to dashboard
+    if(sessionStorage.getItem("trackifyAdmin") === "true"){
+      window.location.replace("dashboard.html");
+    }
+
+    function toast(msg, type="warn"){
+      const c = document.getElementById("toastContainer");
+      const t = document.createElement("div");
+      t.className = `toast ${type}`; t.textContent = msg;
+      c.appendChild(t);
+      setTimeout(()=>{ t.classList.add("fade"); setTimeout(()=>t.remove(), 320); }, 3000);
+    }
+
+    async function appendAdminLog(db, action){
+      try{
+        const ref = doc(db,"admin","admin");
+        const snap = await getDoc(ref);
+        if(!snap.exists()) return;
+        const current = snap.data().user_log || "";
+        await updateDoc(ref, { user_log: current + `[${new Date().toISOString()}] ${action}\n` });
+      }catch(e){ console.error("log failed",e); }
+    }
+
+    async function doLogin(){
+      const u = document.getElementById("loginUsername").value.trim();
+      const p = document.getElementById("loginPassword").value.trim();
+      if(!u || !p){ toast("Enter username and password."); return; }
+      const btn = document.getElementById("loginBtn");
+      btn.disabled = true; btn.textContent = "Logging in…";
+      try{
+        const snap = await getDoc(doc(db,"admin","admin"));
+        if(!snap.exists()){ toast("Admin doc missing.","error"); btn.disabled=false; btn.textContent="Login"; return; }
+        const data = snap.data();
+        if(u === data.username && p === data.password){
+          await appendAdminLog(db, `LOGIN — username: ${u}`);
+          sessionStorage.setItem("trackifyAdmin","true");
+          window.location.replace("dashboard.html");
+        } else {
+          toast("Invalid username or password.","error");
+          btn.disabled=false; btn.textContent="Login";
+        }
+      }catch(e){
+        console.error(e); toast("Login error. See console.","error");
+        btn.disabled=false; btn.textContent="Login";
+      }
+    }
+
+    document.getElementById("loginBtn").addEventListener("click", doLogin);
+    document.getElementById("loginUsername").addEventListener("keydown", e=>{ if(e.key==="Enter") doLogin(); });
+    document.getElementById("loginPassword").addEventListener("keydown", e=>{ if(e.key==="Enter") doLogin(); });
   </script>
-
 </body>
 </html>
