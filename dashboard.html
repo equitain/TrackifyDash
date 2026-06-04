@@ -1,5 +1,7 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Trackify Admin Dashboard</title>
   <style>
@@ -22,15 +24,8 @@
     .topbar{position:fixed;right:16px;top:12px;z-index:100}
     .admin-icon{background:var(--primary);color:#fff;border-radius:8px;padding:8px 10px;cursor:pointer;border:none;font-size:16px}
 
-    /* ── Login ── */
-    .login-container{width:360px;margin:80px auto;background:#fff;padding:28px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,0.08);text-align:left}
-    .login-container h2{margin:0 0 12px;color:var(--primary)}
-    input,select,textarea{width:100%;padding:8px;border-radius:6px;border:1px solid #ddd}
-    button{cursor:pointer}
-    .btn-primary{background:var(--primary);color:#fff;border:none;padding:10px 12px;border-radius:6px}
-
     /* ── Dashboard layout ── */
-    .dashboard{display:flex;height:100vh;transition:none}
+    .dashboard{display:flex;height:100vh}
 
     /* ── Sidebar ── */
     .sidebar{width:var(--sidebar-w);background:var(--primary);color:#fff;padding:14px 10px;display:flex;flex-direction:column;gap:4px;flex-shrink:0;transition:width .2s ease;overflow:hidden}
@@ -99,18 +94,19 @@
     .log-toggle{background:none;border:none;color:#3498db;font-size:12px;padding:0;cursor:pointer;margin-top:4px}
     .log-entries{margin-top:6px;border-left:3px solid #e0e0e0;padding-left:10px;display:none}
     .log-entry{font-size:11px;color:#666;padding:2px 0;border-bottom:1px solid #f0f0f0}
+
     /* ── Admin log ── */
     .admin-log-box{background:#fff;border-radius:8px;padding:16px;box-shadow:0 2px 8px rgba(0,0,0,0.05);font-family:monospace;font-size:12px;white-space:pre-wrap;color:#333;max-height:70vh;overflow-y:auto;line-height:1.6}
-    .admin-log-box .log-login{color:#27ae60}
-    .admin-log-box .log-logout{color:#e67e22}
-    .admin-log-box .log-backup{color:#3498db}
-    .admin-log-box .log-restore{color:#9b59b6}
     .admin-log-empty{color:#aaa;padding:12px;font-style:italic}
+
     /* ── Modal ── */
     .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:150}
     .modal{background:#fff;padding:20px;border-radius:10px;width:420px;box-shadow:0 8px 32px rgba(0,0,0,0.15)}
     .modal h3{margin:0 0 14px;color:var(--primary);font-size:16px}
     .modal label{font-size:13px;color:#555;margin-top:8px;display:block}
+    input,select,textarea{width:100%;padding:8px;border-radius:6px;border:1px solid #ddd}
+    button{cursor:pointer}
+    .btn-primary{background:var(--primary);color:#fff;border:none;padding:10px 12px;border-radius:6px}
   </style>
 </head>
 <body>
@@ -120,19 +116,7 @@
     <button id="adminSettingsBtn" title="Admin settings" class="admin-icon">⚙️</button>
   </div>
 
-  <div id="loginView" class="login-container" style="display:none">
-    <h2>Admin Login</h2>
-    <label>Username</label>
-    <input id="loginUsername" type="text" placeholder="username">
-    <label style="margin-top:8px">Password</label>
-    <input id="loginPassword" type="password" placeholder="password">
-    <div style="margin-top:12px;display:flex;justify-content:space-between">
-      <button id="loginBtn" class="btn-primary">Login</button>
-      <button id="loginHelp" style="background:#fff;border:1px solid #ddd;padding:8px;border-radius:6px">Help</button>
-    </div>
-  </div>
-
-  <div id="dashboard" class="dashboard">
+  <div class="dashboard">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-header">
         <span class="sidebar-title">Admin Panel</span>
@@ -170,8 +154,10 @@
   <div id="modalRoot" style="display:none"></div>
 
   <script type="module">
-    const CLOUD_FN_SEND_EMAIL_URL = "<YOUR_CLOUD_FUNCTION_SEND_EMAIL_URL>";
-    const FUNCTION_KEY = "<OPTIONAL_FUNCTION_KEY>";
+    // ── Session guard: redirect to login if not authenticated ──
+    if(sessionStorage.getItem("trackifyAdmin") !== "true"){
+      window.location.replace("login.html");
+    }
 
     import { initializeApp } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js";
     import {
@@ -187,49 +173,36 @@
       appId: "1:623028546718:web:0f6d80318e531cfa321f8f"
     };
     const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
+    const db  = getFirestore(app);
 
-    const loginView   = document.getElementById("loginView");
-    const dashboard   = document.getElementById("dashboard");
-    const sectionTitle = document.getElementById("sectionTitle");
-    const tableContainer = document.getElementById("tableContainer");
-    const searchInput  = document.getElementById("searchInput");
+    const sectionTitle    = document.getElementById("sectionTitle");
+    const tableContainer  = document.getElementById("tableContainer");
+    const searchInput     = document.getElementById("searchInput");
     const adminSettingsBtn = document.getElementById("adminSettingsBtn");
     const restoreFileInput = document.getElementById("restoreFile");
-    const sidebar      = document.getElementById("sidebar");
-    const bottomPanel  = document.getElementById("bottomPanel");
+    const sidebar         = document.getElementById("sidebar");
+    const bottomPanel     = document.getElementById("bottomPanel");
 
     let currentCollection = "users";
-    let cachedUsers = [];
-    let cachedGroups = []; // { id, name }
+    let cachedUsers  = [];
+    let cachedGroups = [];
     const collectionsList = ["users","groups","repairshops","ShopApplication","pois_Req","pois","admin"];
 
-    // ── Toast system (replaces alert) ──
+    // ── Toast ──
     function toast(msg, type="info", duration=3000){
       const c = document.getElementById("toastContainer");
       const t = document.createElement("div");
-      t.className = `toast ${type}`;
-      t.textContent = msg;
-      c.appendChild(t);
-      setTimeout(()=>{ t.classList.add("fade"); setTimeout(()=>t.remove(), 320); }, duration);
+      t.className = `toast ${type}`; t.textContent = msg; c.appendChild(t);
+      setTimeout(()=>{ t.classList.add("fade"); setTimeout(()=>t.remove(),320); }, duration);
     }
 
-    // ── Confirm dialog (replaces confirm()) ──
+    // ── Confirm dialog ──
     function confirmDialog(msg){
-      return new Promise(resolve => {
+      return new Promise(resolve=>{
         const root = document.getElementById("modalRoot");
-        root.style.display = "flex";
-        root.innerHTML = "";
-        const backdrop = document.createElement("div");
-        backdrop.className = "modal-backdrop";
-        backdrop.innerHTML = `
-          <div class="confirm-box">
-            <p>${msg}</p>
-            <div class="confirm-actions">
-              <button id="cd_no" class="action-btn cancelBtn">Cancel</button>
-              <button id="cd_yes" class="action-btn saveBtn">Confirm</button>
-            </div>
-          </div>`;
+        root.style.display="flex"; root.innerHTML="";
+        const backdrop = document.createElement("div"); backdrop.className="modal-backdrop";
+        backdrop.innerHTML=`<div class="confirm-box"><p>${msg}</p><div class="confirm-actions"><button id="cd_no" class="action-btn cancelBtn">Cancel</button><button id="cd_yes" class="action-btn saveBtn">Confirm</button></div></div>`;
         root.appendChild(backdrop);
         backdrop.querySelector("#cd_yes").addEventListener("click",()=>{ closeModal(); resolve(true); });
         backdrop.querySelector("#cd_no").addEventListener("click",()=>{ closeModal(); resolve(false); });
@@ -238,7 +211,7 @@
     }
 
     // ── Sidebar toggle ──
-    document.getElementById("sidebarToggle").addEventListener("click", ()=>{
+    document.getElementById("sidebarToggle").addEventListener("click",()=>{
       sidebar.classList.toggle("collapsed");
       bottomPanel.classList.toggle("collapsed");
     });
@@ -248,280 +221,213 @@
       if(v && v.seconds) return new Date(v.seconds*1000).toLocaleString();
       return String(v);
     }
-    function hide(el){ el.style.display="none" }
-    function show(el){ el.style.display="" }
 
-    // ── Truncated cell helper ──
-    // URLs and long strings get clipped; clicking "…" expands inline
+    // ── Truncated cell ──
     const TRUNC_LIMIT = 45;
     function makeTruncCell(text){
       const td = document.createElement("td");
-      if(!text || text.length <= TRUNC_LIMIT){
-        td.textContent = text ?? "";
-        return td;
-      }
-      const wrap = document.createElement("div"); wrap.className = "trunc-wrap";
-      const span = document.createElement("span"); span.className = "trunc-text"; span.textContent = text;
-      const btn  = document.createElement("button"); btn.className = "trunc-toggle"; btn.textContent = "···";
-      btn.title = "Click to expand";
-      let expanded = false;
-      btn.addEventListener("click", ()=>{
-        expanded = !expanded;
-        span.classList.toggle("expanded", expanded);
-        btn.textContent = expanded ? "▲" : "···";
-      });
-      wrap.appendChild(span); wrap.appendChild(btn);
-      td.appendChild(wrap);
+      if(!text || text.length <= TRUNC_LIMIT){ td.textContent = text??""; return td; }
+      const wrap = document.createElement("div"); wrap.className="trunc-wrap";
+      const span = document.createElement("span"); span.className="trunc-text"; span.textContent=text;
+      const btn  = document.createElement("button"); btn.className="trunc-toggle"; btn.textContent="···"; btn.title="Click to expand";
+      let expanded=false;
+      btn.addEventListener("click",()=>{ expanded=!expanded; span.classList.toggle("expanded",expanded); btn.textContent=expanded?"▲":"···"; });
+      wrap.appendChild(span); wrap.appendChild(btn); td.appendChild(wrap);
       return td;
     }
 
-    // ── Login ──
-    document.getElementById("loginBtn").addEventListener("click", async ()=>{
-      const u = document.getElementById("loginUsername").value.trim();
-      const p = document.getElementById("loginPassword").value.trim();
-      if(!u || !p){ toast("Enter username and password.","warn"); return; }
+    // ── Admin log ──
+    async function appendAdminLog(action){
       try{
-        const snap = await getDoc(doc(db,"admin","admin"));
-        if(!snap.exists()){ toast("Admin doc missing (admin/admin).","error"); return; }
-        const data = snap.data();
-        if(u === data.username && p === data.password){
-          hide(loginView); show(dashboard);
-          await preloadUsers();
-          await preloadGroups();
-          await appendAdminLog(`LOGIN — username: ${u}`);
-          loadCollection("users");
-        } else {
-          toast("Invalid username or password.","error");
-        }
-      }catch(e){ console.error(e); toast("Login error. See console.","error"); }
-    });
+        const ref = doc(db,"admin","admin");
+        const snap = await getDoc(ref);
+        if(!snap.exists()) return;
+        const current = snap.data().user_log || "";
+        await updateDoc(ref,{ user_log: current+`[${new Date().toISOString()}] ${action}\n` });
+      }catch(e){ console.error("appendAdminLog failed",e); }
+    }
 
+    // ── Logout ──
     document.getElementById("logoutBtn").addEventListener("click", async ()=>{
       await appendAdminLog("LOGOUT");
-      show(loginView); hide(dashboard);
-      document.getElementById("loginUsername").value="";
-      document.getElementById("loginPassword").value="";
+      sessionStorage.removeItem("trackifyAdmin");
+      window.location.replace("login.html");
     });
 
     // ── Admin settings ──
     adminSettingsBtn.addEventListener("click", async ()=>{
       const inner = createModal();
-      inner.innerHTML = `
-        <div class="modal">
-          <h3>Admin Settings</h3>
-          <label>Current password</label><input id="as_current" type="password"/>
-          <label>New username</label><input id="as_new_user" type="text"/>
-          <label>New password</label><input id="as_new_pass" type="password"/>
-          <div style="display:flex;justify-content:flex-end;margin-top:14px;gap:8px">
-            <button id="as_cancel" class="action-btn cancelBtn">Cancel</button>
-            <button id="as_save" class="action-btn saveBtn">Save</button>
-          </div>
-        </div>`;
+      inner.innerHTML=`<div class="modal"><h3>Admin Settings</h3>
+        <label>Current password</label><input id="as_current" type="password"/>
+        <label>New username</label><input id="as_new_user" type="text"/>
+        <label>New password</label><input id="as_new_pass" type="password"/>
+        <div style="display:flex;justify-content:flex-end;margin-top:14px;gap:8px">
+          <button id="as_cancel" class="action-btn cancelBtn">Cancel</button>
+          <button id="as_save" class="action-btn saveBtn">Save</button>
+        </div></div>`;
       showModal(inner);
       inner.querySelector("#as_cancel").addEventListener("click", closeModal);
       inner.querySelector("#as_save").addEventListener("click", async ()=>{
-        const cur     = inner.querySelector("#as_current").value.trim();
-        const newUser = inner.querySelector("#as_new_user").value.trim();
-        const newPass = inner.querySelector("#as_new_pass").value.trim();
+        const cur=inner.querySelector("#as_current").value.trim();
+        const newUser=inner.querySelector("#as_new_user").value.trim();
+        const newPass=inner.querySelector("#as_new_pass").value.trim();
         if(!cur){ toast("Current password required.","warn"); return; }
         try{
-          const adminRef = doc(db,"admin","admin");
-          const snap = await getDoc(adminRef);
+          const adminRef=doc(db,"admin","admin");
+          const snap=await getDoc(adminRef);
           if(!snap.exists()){ toast("Admin doc missing.","error"); return; }
-          const data = snap.data();
-          if(cur !== data.password){ toast("Current password incorrect.","error"); return; }
-          const updates = {};
-          if(newUser) updates.username = newUser;
-          if(newPass) updates.password = newPass;
+          const data=snap.data();
+          if(cur!==data.password){ toast("Current password incorrect.","error"); return; }
+          const updates={};
+          if(newUser) updates.username=newUser;
+          if(newPass) updates.password=newPass;
           if(!Object.keys(updates).length){ toast("Nothing to change.","warn"); return; }
-          await setDoc(adminRef, {...data, ...updates});
-          toast("Admin credentials updated.","success");
-          closeModal();
+          await setDoc(adminRef,{...data,...updates});
+          toast("Admin credentials updated.","success"); closeModal();
         }catch(e){ console.error(e); toast("Error updating admin.","error"); }
       });
     });
 
-    // ── Admin log: appends a line to admin/admin.user_log ──
-    async function appendAdminLog(action){
-      try{
-        const adminRef = doc(db,"admin","admin");
-        const snap = await getDoc(adminRef);
-        if(!snap.exists()) return;
-        const current = snap.data().user_log || "";
-        const line = `[${new Date().toISOString()}] ${action}\n`;
-        await updateDoc(adminRef, { user_log: current + line });
-      }catch(e){ console.error("appendAdminLog failed",e); }
-    }
-
+    // ── Preload caches ──
     async function preloadUsers(){
       try{
-        const snap = await getDocs(collection(db,"users"));
-        cachedUsers = [];
-        snap.forEach(s => cachedUsers.push({ id: s.id, ...s.data() }));
+        const snap=await getDocs(collection(db,"users"));
+        cachedUsers=[];
+        snap.forEach(s=>cachedUsers.push({id:s.id,...s.data()}));
       }catch(e){ console.error("preloadUsers",e); cachedUsers=[]; }
     }
-
     async function preloadGroups(){
       try{
-        const snap = await getDocs(collection(db,"groups"));
-        cachedGroups = [];
-        snap.forEach(s => {
-          const g = s.data();
-          const name = (g.group&&g.group.name) ? g.group.name : (g.name||g.fname||s.id);
-          cachedGroups.push({ id: s.id, name });
-        });
+        const snap=await getDocs(collection(db,"groups"));
+        cachedGroups=[];
+        snap.forEach(s=>{ const g=s.data(); const name=(g.group&&g.group.name)?g.group.name:(g.name||g.fname||s.id); cachedGroups.push({id:s.id,name}); });
       }catch(e){ console.error("preloadGroups",e); cachedGroups=[]; }
     }
 
+    // ── Nav ──
     document.querySelectorAll(".sidebar .nav-btn[data-collection]").forEach(btn=>{
-      btn.addEventListener("click", ()=>{
+      btn.addEventListener("click",()=>{
         document.querySelectorAll(".sidebar .nav-btn").forEach(b=>b.classList.remove("active"));
         btn.classList.add("active");
         loadCollection(btn.getAttribute("data-collection"));
       });
     });
-
     document.querySelectorAll(".sidebar .nav-btn[data-view]").forEach(btn=>{
-      btn.addEventListener("click", ()=>{
+      btn.addEventListener("click",()=>{
         document.querySelectorAll(".sidebar .nav-btn").forEach(b=>b.classList.remove("active"));
         btn.classList.add("active");
-        const view = btn.getAttribute("data-view");
-        if(view === "feedback") renderFeedback();
-        if(view === "adminlog") renderAdminLog();
+        const v=btn.getAttribute("data-view");
+        if(v==="feedback") renderFeedback();
+        if(v==="adminlog") renderAdminLog();
       });
     });
 
-    searchInput.addEventListener("input", ()=>{
-      const q = searchInput.value.trim().toLowerCase();
-      // covers table <tr>, group .group-card, and feedback .feedback-card — all use data-searchable
+    // ── Search ──
+    searchInput.addEventListener("input",()=>{
+      const q=searchInput.value.trim().toLowerCase();
       tableContainer.querySelectorAll("[data-searchable]").forEach(el=>{
-        el.style.display = (!q || el.dataset.searchable.toLowerCase().includes(q)) ? "" : "none";
+        el.style.display=(!q||el.dataset.searchable.toLowerCase().includes(q))?"":"none";
       });
     });
 
+    // ── Load collection router ──
     async function loadCollection(name){
-      currentCollection = name;
-      sectionTitle.textContent = name === "ShopApplication" ? "Shop Applications" : capitalize(name);
-      tableContainer.innerHTML = "<div style='padding:12px;color:#888'>Loading…</div>";
+      currentCollection=name;
+      sectionTitle.textContent=name==="ShopApplication"?"Shop Applications":capitalize(name);
+      tableContainer.innerHTML="<div style='padding:12px;color:#888'>Loading…</div>";
       try{
-        if(name === "groups")         { await renderGroups(); return; }
-        if(name === "pois_Req")       { await renderPoisReq(); return; }
-        const snap = await getDocs(collection(db,name));
-        if(snap.empty){ tableContainer.innerHTML = "<div style='padding:12px'>No data.</div>"; return; }
-        name === "ShopApplication" ? renderReadOnlyTable(snap) : renderEditableTable(snap);
-      }catch(e){ console.error(e); tableContainer.innerHTML = "<div style='padding:12px;color:#e74c3c'>Error loading data</div>"; }
+        if(name==="groups")   { await renderGroups(); return; }
+        if(name==="pois_Req") { await renderPoisReq(); return; }
+        const snap=await getDocs(collection(db,name));
+        if(snap.empty){ tableContainer.innerHTML="<div style='padding:12px'>No data.</div>"; return; }
+        name==="ShopApplication"?renderReadOnlyTable(snap):renderEditableTable(snap);
+      }catch(e){ console.error(e); tableContainer.innerHTML="<div style='padding:12px;color:#e74c3c'>Error loading data</div>"; }
     }
 
     // ── Editable table (users, repairshops) ──
     function renderEditableTable(querySnap){
-      const headersSet = new Set();
-      querySnap.forEach(s => Object.keys(s.data()).forEach(k=>headersSet.add(k)));
-      const headers = [...headersSet];
-
-      const wrap  = document.createElement("div"); wrap.className = "table-wrap";
-      const table = document.createElement("table");
-      const thead = document.createElement("thead");
-      const trh   = document.createElement("tr");
+      const headersSet=new Set();
+      querySnap.forEach(s=>Object.keys(s.data()).forEach(k=>headersSet.add(k)));
+      const headers=[...headersSet];
+      const wrap=document.createElement("div"); wrap.className="table-wrap";
+      const table=document.createElement("table");
+      const thead=document.createElement("thead"); const trh=document.createElement("tr");
       headers.forEach(h=>{ const th=document.createElement("th"); th.textContent=h; trh.appendChild(th); });
       const ath=document.createElement("th"); ath.textContent="Actions"; trh.appendChild(ath);
       thead.appendChild(trh); table.appendChild(thead);
-
-      const tbody = document.createElement("tbody");
+      const tbody=document.createElement("tbody");
       querySnap.forEach(docSnap=>{
-        const d  = docSnap.data();
-        const tr = document.createElement("tr");
-        tr.dataset.docid = docSnap.id;
-        let searchable = "";
-
+        const d=docSnap.data(); const tr=document.createElement("tr"); tr.dataset.docid=docSnap.id;
+        let searchable="";
         headers.forEach(h=>{
-          let val = d[h];
-          if(val && val.seconds){ val = fmt(val); const td=document.createElement("td"); td.textContent=val; td.contentEditable="false"; tr.appendChild(td); searchable+=" "+val; return; }
-          if(typeof val === "string" && val.startsWith("http")){
+          let val=d[h];
+          if(val&&val.seconds){ val=fmt(val); const td=document.createElement("td"); td.textContent=val; td.contentEditable="false"; tr.appendChild(td); searchable+=" "+val; return; }
+          if(typeof val==="string"&&val.startsWith("http")){
             const td=document.createElement("td");
             const btn=document.createElement("button"); btn.className="action-btn viewBtn"; btn.textContent="View";
             btn.addEventListener("click",()=>openImageModal(val));
             td.appendChild(btn); tr.appendChild(td); searchable+=" view "; return;
           }
-          // ── Resolve groups field to human-readable name(s) ──
-          if(h === "groups" && currentCollection === "users"){
-            const td = document.createElement("td");
-            // groups is a string (single ID) or array of IDs
-            const ids = Array.isArray(val) ? val : (val ? [val] : []);
-            const names = ids.map(id => {
-              const g = cachedGroups.find(x => x.id === id);
-              return g ? g.name : id; // fallback to raw ID if group not found
-            });
-            td.textContent = names.join(", ") || "—";
-            td.contentEditable = "false"; // group membership isn't edited here
-            td.title = ids.join(", "); // raw ID(s) visible on hover
-            tr.appendChild(td); searchable += " " + names.join(" ") + " " + ids.join(" "); return;
+          if(h==="groups"&&currentCollection==="users"){
+            const td=document.createElement("td");
+            const ids=Array.isArray(val)?val:(val?[val]:[]);
+            const names=ids.map(id=>{ const g=cachedGroups.find(x=>x.id===id); return g?g.name:id; });
+            td.textContent=names.join(", ")||"—"; td.contentEditable="false"; td.title=ids.join(", ");
+            tr.appendChild(td); searchable+=" "+names.join(" ")+" "+ids.join(" "); return;
           }
-          if(typeof val === "object" && Array.isArray(val)) val = val.join(", ");
-          const strVal = val ?? "";
-          // long non-URL strings get truncation treatment
-          if(typeof strVal === "string" && strVal.length > TRUNC_LIMIT){
-            const td = makeTruncCell(strVal);
-            const span = td.querySelector(".trunc-text");
+          if(typeof val==="object"&&Array.isArray(val)) val=val.join(", ");
+          const strVal=val??"";
+          if(typeof strVal==="string"&&strVal.length>TRUNC_LIMIT){
+            const td=makeTruncCell(strVal);
+            const span=td.querySelector(".trunc-text");
             if(span){ span.contentEditable="true"; span.dataset.field=h; }
             tr.appendChild(td); searchable+=" "+strVal; return;
           }
-          const td=document.createElement("td");
-          td.textContent=strVal;
+          const td=document.createElement("td"); td.textContent=strVal;
           td.contentEditable=(h==="createdBy"||h==="createdDate")?"false":"true";
           tr.appendChild(td); searchable+=" "+strVal;
         });
-
         const actions=document.createElement("td"); actions.style.whiteSpace="nowrap";
         if(currentCollection==="users"){
           const r=document.createElement("button"); r.className="action-btn resetBtn"; r.textContent="Reset";
           r.addEventListener("click",()=>resetPassword(docSnap.id)); actions.appendChild(r);
         }
         const saveB=document.createElement("button"); saveB.className="action-btn editBtn"; saveB.textContent="Save";
-        const delB =document.createElement("button"); delB.className="action-btn deleteBtn"; delB.textContent="Delete";
+        const delB=document.createElement("button"); delB.className="action-btn deleteBtn"; delB.textContent="Delete";
         saveB.addEventListener("click",()=>inlineSave(tr,headers,docSnap.id));
         delB.addEventListener("click",()=>inlineDelete(docSnap.id));
         actions.appendChild(saveB); actions.appendChild(delB); tr.appendChild(actions);
-        tr.dataset.searchable=searchable;
-        tbody.appendChild(tr);
+        tr.dataset.searchable=searchable; tbody.appendChild(tr);
       });
-      table.appendChild(tbody);
-      wrap.appendChild(table);
-      tableContainer.innerHTML="";
-      tableContainer.appendChild(wrap);
+      table.appendChild(tbody); wrap.appendChild(table);
+      tableContainer.innerHTML=""; tableContainer.appendChild(wrap);
     }
 
     // ── Read-only table (ShopApplication) ──
     function renderReadOnlyTable(querySnap){
-      const headersSet = new Set();
-      querySnap.forEach(s => Object.keys(s.data()).forEach(k=>headersSet.add(k)));
-      const headers = [...headersSet];
-
-      const wrap  = document.createElement("div"); wrap.className="table-wrap";
-      const table = document.createElement("table");
-      const thead = document.createElement("thead");
-      const trh   = document.createElement("tr");
+      const headersSet=new Set();
+      querySnap.forEach(s=>Object.keys(s.data()).forEach(k=>headersSet.add(k)));
+      const headers=[...headersSet];
+      const wrap=document.createElement("div"); wrap.className="table-wrap";
+      const table=document.createElement("table");
+      const thead=document.createElement("thead"); const trh=document.createElement("tr");
       headers.forEach(h=>{ const th=document.createElement("th"); th.textContent=h; trh.appendChild(th); });
       const ath=document.createElement("th"); ath.textContent="Actions"; trh.appendChild(ath);
       thead.appendChild(trh); table.appendChild(thead);
-
-      const tbody = document.createElement("tbody");
+      const tbody=document.createElement("tbody");
       querySnap.forEach(docSnap=>{
-        const d=docSnap.data();
-        const tr=document.createElement("tr");
-        tr.dataset.docid=docSnap.id;
+        const d=docSnap.data(); const tr=document.createElement("tr"); tr.dataset.docid=docSnap.id;
         let searchable="";
         headers.forEach(h=>{
-          let v=d[h];
-          if(v && v.seconds) v=fmt(v);
-          if(typeof v === "string" && v.startsWith("http")){
+          let v=d[h]; if(v&&v.seconds) v=fmt(v);
+          if(typeof v==="string"&&v.startsWith("http")){
             const td=document.createElement("td");
             const btn=document.createElement("button"); btn.className="action-btn viewBtn"; btn.textContent="View";
             btn.addEventListener("click",()=>openImageModal(v));
             td.appendChild(btn); tr.appendChild(td); searchable+=" view "; return;
           }
-          const strVal = String(v ?? "");
-          const td = makeTruncCell(strVal);
-          td.contentEditable="false";
+          const strVal=String(v??"");
+          const td=makeTruncCell(strVal); td.contentEditable="false";
           tr.appendChild(td); searchable+=" "+strVal;
         });
         const actions=document.createElement("td"); actions.style.whiteSpace="nowrap";
@@ -530,64 +436,43 @@
         acc.addEventListener("click",()=>acceptApplication(docSnap.id));
         rej.addEventListener("click",()=>rejectApplication(docSnap.id));
         actions.appendChild(acc); actions.appendChild(rej); tr.appendChild(actions);
-        tr.dataset.searchable=searchable;
-        tbody.appendChild(tr);
+        tr.dataset.searchable=searchable; tbody.appendChild(tr);
       });
-      table.appendChild(tbody);
-      wrap.appendChild(table);
-      tableContainer.innerHTML="";
-      tableContainer.appendChild(wrap);
+      table.appendChild(tbody); wrap.appendChild(table);
+      tableContainer.innerHTML=""; tableContainer.appendChild(wrap);
     }
 
     // ── Groups ──
     async function renderGroups(){
-      const snap = await getDocs(collection(db,"groups"));
+      const snap=await getDocs(collection(db,"groups"));
       tableContainer.innerHTML="";
       if(snap.empty){ tableContainer.innerHTML="<div style='padding:12px'>No groups.</div>"; return; }
       const container=document.createElement("div");
-
       for(const ds of snap.docs){
         const g=ds.data();
         const groupName=(g.group&&g.group.name)?g.group.name:(g.name||g.fname||"(no name)");
         const membersMap=(g.members&&typeof g.members==="object"&&!Array.isArray(g.members))?g.members:{};
         const memberIds=Object.keys(membersMap);
-
-        // Build searchable string: group name + createdBy + all member names/emails/phones
-        const memberSearchTokens = memberIds.map(id=>{
-          const u=cachedUsers.find(x=>x.id===id);
-          return u ? [u.fname||"", u.name||"", u.Email||"", u.ContactNo||"", id].join(" ") : id;
-        }).join(" ");
-        // Derive leader from membersMap — the userId whose role value === "leader"
-        const leaderUserId = memberIds.find(id => membersMap[id] === "leader") || "";
-        const leaderUser = cachedUsers.find(u => u.id === leaderUserId);
-        const leaderName = leaderUser ? (leaderUser.fname || leaderUser.name || leaderUserId) : (leaderUserId || "None");
-
-        const cardSearchable = [groupName, g.createdBy||"", leaderName, memberSearchTokens].join(" ").toLowerCase();
-
-        const card=document.createElement("div"); card.className="group-card";
-        // ── FIX: group cards now participate in global search ──
-        card.dataset.searchable = cardSearchable;
-
+        const leaderUserId=memberIds.find(id=>membersMap[id]==="leader")||"";
+        const leaderUser=cachedUsers.find(u=>u.id===leaderUserId);
+        const leaderName=leaderUser?(leaderUser.fname||leaderUser.name||leaderUserId):(leaderUserId||"None");
+        const memberSearchTokens=memberIds.map(id=>{ const u=cachedUsers.find(x=>x.id===id); return u?[u.fname||"",u.name||"",u.Email||"",u.ContactNo||"",id].join(" "):id; }).join(" ");
+        const cardSearchable=[groupName,g.createdBy||"",leaderName,memberSearchTokens].join(" ").toLowerCase();
+        const card=document.createElement("div"); card.className="group-card"; card.dataset.searchable=cardSearchable;
         const head=document.createElement("div"); head.className="group-head";
         const left=document.createElement("div");
         left.innerHTML=`<div><strong>${groupName}</strong></div>
           <div style="font-size:13px;color:#555;margin-top:4px">Leader: <strong>${leaderName}</strong></div>
           <div style="font-size:12px;color:#888;margin-top:2px">Created by: ${g.createdBy??""} &bull; ${fmt(g.createdDate)}</div>`;
-        const right=document.createElement("div"); right.style.display="flex"; right.style.gap="6px";
-        const delBtn=document.createElement("button");  delBtn.className="action-btn deleteBtn";  delBtn.textContent="Delete";
-        right.appendChild(delBtn);
-        head.appendChild(left); head.appendChild(right); card.appendChild(head);
-
+        const right=document.createElement("div"); right.style.cssText="display:flex;gap:6px";
+        const delBtn=document.createElement("button"); delBtn.className="action-btn deleteBtn"; delBtn.textContent="Delete";
+        right.appendChild(delBtn); head.appendChild(left); head.appendChild(right); card.appendChild(head);
         const toggle=document.createElement("button");
         toggle.style.cssText="margin-top:8px;background:none;border:none;color:#3498db;font-size:13px;padding:0;cursor:pointer";
-        toggle.textContent="▾ Members";
-        card.appendChild(toggle);
-
+        toggle.textContent="▾ Members"; card.appendChild(toggle);
         const memberBox=document.createElement("div"); memberBox.className="member-list"; memberBox.style.display="none";
-
         for(const m of memberIds){
-          const user=cachedUsers.find(u=>u.id===m);
-          const role=membersMap[m];
+          const user=cachedUsers.find(u=>u.id===m); const role=membersMap[m];
           const displayName=user?(user.fname||user.name||m):m;
           const row=document.createElement("div"); row.className="member-item";
           const nameEl=document.createElement("div");
@@ -601,63 +486,42 @@
           });
           row.appendChild(nameEl); row.appendChild(removeBtn); memberBox.appendChild(row);
         }
-
-        // ── Add member: searchable input (fname / Email / ContactNo) ──
+        // Add member section
         const addSection=document.createElement("div"); addSection.style.cssText="margin-top:10px;border-top:1px solid #e5e5e5;padding-top:8px";
         const addLabel=document.createElement("div"); addLabel.style.cssText="font-size:11px;color:#888;margin-bottom:4px;text-transform:uppercase;letter-spacing:.5px"; addLabel.textContent="Add member";
         addSection.appendChild(addLabel);
-
         const addRow=document.createElement("div"); addRow.style.cssText="display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap";
-
-        // Text search input + results dropdown
         const searchWrap=document.createElement("div"); searchWrap.style.cssText="position:relative;flex:1;min-width:160px";
         const memberSearch=document.createElement("input");
         memberSearch.placeholder="Search by name, email, or phone…";
         memberSearch.style.cssText="width:100%;padding:5px 8px;border-radius:5px;border:1px solid #ddd;font-size:12px";
         const dropdown=document.createElement("div");
         dropdown.style.cssText="position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid #ddd;border-radius:5px;max-height:160px;overflow-y:auto;z-index:20;display:none;box-shadow:0 4px 12px rgba(0,0,0,0.1)";
-
-        let selectedUserId = "";
-
+        let selectedUserId="";
         function buildDropdown(query){
-          dropdown.innerHTML="";
-          const q=query.trim().toLowerCase();
+          dropdown.innerHTML=""; const q=query.trim().toLowerCase();
           if(!q){ dropdown.style.display="none"; return; }
           const matches=cachedUsers.filter(u=>{
-            const name=(u.fname||u.name||"").toLowerCase();
-            const email=(u.Email||"").toLowerCase();
-            const phone=(u.ContactNo||"").toLowerCase();
-            const uid=u.id.toLowerCase();
-            return name.includes(q)||email.includes(q)||phone.includes(q)||uid.includes(q);
+            return (u.fname||u.name||"").toLowerCase().includes(q)||(u.Email||"").toLowerCase().includes(q)||(u.ContactNo||"").toLowerCase().includes(q)||u.id.toLowerCase().includes(q);
           }).slice(0,10);
           if(!matches.length){ dropdown.style.display="none"; return; }
           matches.forEach(u=>{
             const item=document.createElement("div");
             item.style.cssText="padding:6px 10px;cursor:pointer;font-size:12px;border-bottom:1px solid #f0f0f0";
-            item.innerHTML=`<span style="font-weight:600">${u.fname||u.name||u.id}</span>
-              <span style="color:#888;margin-left:6px">${u.Email||""}</span>
-              <span style="color:#aaa;margin-left:6px">${u.ContactNo||""}</span>`;
-            item.addEventListener("mousedown",(e)=>{
-              e.preventDefault(); // prevent input blur before click registers
-              selectedUserId=u.id;
-              memberSearch.value=u.fname||u.name||u.id;
-              dropdown.style.display="none";
-            });
+            item.innerHTML=`<span style="font-weight:600">${u.fname||u.name||u.id}</span><span style="color:#888;margin-left:6px">${u.Email||""}</span><span style="color:#aaa;margin-left:6px">${u.ContactNo||""}</span>`;
+            item.addEventListener("mousedown",(e)=>{ e.preventDefault(); selectedUserId=u.id; memberSearch.value=u.fname||u.name||u.id; dropdown.style.display="none"; });
             item.addEventListener("mouseover",()=>item.style.background="#f0f6ff");
             item.addEventListener("mouseout",()=>item.style.background="");
             dropdown.appendChild(item);
           });
           dropdown.style.display="block";
         }
-
         memberSearch.addEventListener("input",()=>{ selectedUserId=""; buildDropdown(memberSearch.value); });
         memberSearch.addEventListener("blur",()=>setTimeout(()=>{ dropdown.style.display="none"; },150));
         memberSearch.addEventListener("focus",()=>{ if(memberSearch.value) buildDropdown(memberSearch.value); });
         searchWrap.appendChild(memberSearch); searchWrap.appendChild(dropdown);
-
         const roleSel=document.createElement("select"); roleSel.style.cssText="padding:5px;border-radius:5px;border:1px solid #ddd;font-size:12px;width:auto";
         [["Member","Member"],["leader","leader"]].forEach(([v,l])=>{ const o=document.createElement("option"); o.value=v; o.textContent=l; roleSel.appendChild(o); });
-
         const addBtn=document.createElement("button"); addBtn.className="action-btn saveBtn"; addBtn.textContent="Add";
         addBtn.addEventListener("click",async()=>{
           if(!selectedUserId){ toast("Select a user from the search results.","warn"); return; }
@@ -665,11 +529,8 @@
           await updateDoc(doc(db,"groups",ds.id),{[`members.${selectedUserId}`]:roleSel.value});
           await preloadUsers(); renderGroups();
         });
-
         addRow.appendChild(searchWrap); addRow.appendChild(roleSel); addRow.appendChild(addBtn);
-        addSection.appendChild(addRow);
-        memberBox.appendChild(addSection); card.appendChild(memberBox);
-
+        addSection.appendChild(addRow); memberBox.appendChild(addSection); card.appendChild(memberBox);
         toggle.addEventListener("click",()=>{
           const open=memberBox.style.display==="none";
           memberBox.style.display=open?"":"none";
@@ -688,7 +549,7 @@
 
     // ── POI Requests ──
     async function renderPoisReq(){
-      const snap = await getDocs(collection(db,"pois_Req"));
+      const snap=await getDocs(collection(db,"pois_Req"));
       tableContainer.innerHTML="";
       if(snap.empty){ tableContainer.innerHTML="<div style='padding:12px'>No pending POI requests.</div>"; return; }
       const FIELDS=["name","type","address","description","source","status","latitude","longitude","userId","createdAt","imagePath"];
@@ -712,8 +573,7 @@
             btn.addEventListener("click",()=>openImageModal(v));
             td.appendChild(btn); tr.appendChild(td); searchable+=" view "; return;
           }
-          const strVal=String(v??"");
-          const td=makeTruncCell(strVal); td.contentEditable="false";
+          const strVal=String(v??""); const td=makeTruncCell(strVal); td.contentEditable="false";
           tr.appendChild(td); searchable+=" "+strVal;
         });
         const actions=document.createElement("td"); actions.style.whiteSpace="nowrap";
@@ -724,14 +584,13 @@
         actions.appendChild(acc); actions.appendChild(rej); tr.appendChild(actions);
         tr.dataset.searchable=searchable; tbody.appendChild(tr);
       });
-      table.appendChild(tbody); wrap.appendChild(table);
-      tableContainer.appendChild(wrap);
+      table.appendChild(tbody); wrap.appendChild(table); tableContainer.appendChild(wrap);
     }
 
     async function acceptPoi(docId,data){
       const ok=await confirmDialog("Accept this POI and move to <strong>pois</strong> collection?");
       if(!ok) return;
-      try{ await setDoc(doc(db,"pois",docId),data); await deleteDoc(doc(db,"pois_Req",docId)); toast("POI accepted and moved to pois.","success"); renderPoisReq(); }
+      try{ await setDoc(doc(db,"pois",docId),data); await deleteDoc(doc(db,"pois_Req",docId)); toast("POI accepted.","success"); renderPoisReq(); }
       catch(e){ console.error(e); toast("Error accepting POI.","error"); }
     }
     async function rejectPoi(docId){
@@ -741,61 +600,45 @@
       catch(e){ console.error(e); toast("Error rejecting POI.","error"); }
     }
 
+    // ── Inline save / delete ──
     async function inlineSave(tr,headers,docId){
-      const ok=await confirmDialog("Save changes to this record?");
-      if(!ok) return;
+      const ok=await confirmDialog("Save changes to this record?"); if(!ok) return;
       const tds=Array.from(tr.querySelectorAll("td")).slice(0,-1);
       const updated={};
       for(let i=0;i<headers.length;i++){
-        const key=headers[i], cell=tds[i];
-        // handle both plain td and trunc-wrap span
-        const editable = cell.querySelector(".trunc-text[contenteditable='true']") || cell;
+        const key=headers[i],cell=tds[i];
+        const editable=cell.querySelector(".trunc-text[contenteditable='true']")||cell;
         if(editable.contentEditable==="true") updated[key]=editable.innerText.trim();
       }
-      try{
-        await updateDoc(doc(db,currentCollection,docId),updated);
-        toast("Saved.","success"); await preloadUsers(); loadCollection(currentCollection);
-      }catch(e){ console.error(e); toast("Save failed.","error"); }
+      try{ await updateDoc(doc(db,currentCollection,docId),updated); toast("Saved.","success"); await preloadUsers(); loadCollection(currentCollection); }
+      catch(e){ console.error(e); toast("Save failed.","error"); }
     }
-
     async function inlineDelete(docId){
-      const ok=await confirmDialog("Delete this entry? This cannot be undone.");
-      if(!ok) return;
+      const ok=await confirmDialog("Delete this entry? This cannot be undone."); if(!ok) return;
       try{ await deleteDoc(doc(db,currentCollection,docId)); toast("Deleted.","success"); loadCollection(currentCollection); }
       catch(e){ console.error(e); toast("Delete failed.","error"); }
     }
-
     async function resetPassword(userId){
-      const np=prompt("Enter new password for user:");
-      if(!np) return;
-      const ok=await confirmDialog("Reset this user's password?");
-      if(!ok) return;
+      const np=prompt("Enter new password for user:"); if(!np) return;
+      const ok=await confirmDialog("Reset this user's password?"); if(!ok) return;
       try{ await updateDoc(doc(db,"users",userId),{password:np}); toast("Password reset.","success"); loadCollection("users"); }
       catch(e){ console.error(e); toast("Reset failed.","error"); }
     }
 
+    // ── Shop Application accept/reject ──
     async function acceptApplication(docId){
-      const ok=await confirmDialog("Accept this application and move to <strong>repairshops</strong>?");
-      if(!ok) return;
+      const ok=await confirmDialog("Accept this application and move to <strong>repairshops</strong>?"); if(!ok) return;
       try{
         const appRef=doc(db,"ShopApplication",docId); const snap=await getDoc(appRef);
         if(!snap.exists()){ toast("Application not found.","error"); return; }
         const d=snap.data();
-        await setDoc(doc(db,"repairshops",docId),{
-          BusinessPermitURL:d.BusinessPermitURL||"", address:d.Address||"", contact:d.Contact||"",
-          imagePath:d.ShopImageURL||"", name:d.ShopName||"", ownerName:d.FullName||"",
-          timestamp:new Date(), type:d.Services||"", updatedAt:new Date()
-        });
-        await deleteDoc(appRef);
-        toast("Application accepted and moved to repairshops.","success"); loadCollection("ShopApplication");
+        await setDoc(doc(db,"repairshops",docId),{ BusinessPermitURL:d.BusinessPermitURL||"",address:d.Address||"",contact:d.Contact||"",imagePath:d.ShopImageURL||"",name:d.ShopName||"",ownerName:d.FullName||"",timestamp:new Date(),type:d.Services||"",updatedAt:new Date() });
+        await deleteDoc(appRef); toast("Accepted and moved to repairshops.","success"); loadCollection("ShopApplication");
       }catch(e){ console.error(e); toast("Error accepting application.","error"); }
     }
-
     async function rejectApplication(docId){
-      const reason=prompt("Reason for rejection (optional):");
-      if(reason===null) return;
-      const ok=await confirmDialog("Reject and delete this application?");
-      if(!ok) return;
+      const reason=prompt("Reason for rejection (optional):"); if(reason===null) return;
+      const ok=await confirmDialog("Reject and delete this application?"); if(!ok) return;
       try{
         const appRef=doc(db,"ShopApplication",docId); const snap=await getDoc(appRef);
         if(!snap.exists()){ toast("Application not found.","error"); return; }
@@ -805,32 +648,24 @@
 
     // ── Image modal ──
     function openImageModal(url){
-      const root=document.getElementById("modalRoot");
-      root.style.display="flex"; root.innerHTML="";
+      const root=document.getElementById("modalRoot"); root.style.display="flex"; root.innerHTML="";
       const backdrop=document.createElement("div"); backdrop.className="modal-backdrop";
       backdrop.addEventListener("click",(e)=>{ if(e.target===backdrop) closeModal(); });
-      backdrop.innerHTML=`
-        <div style="background:#fff;border-radius:10px;padding:14px;max-width:90vw;max-height:90vh;display:flex;flex-direction:column;align-items:center;gap:10px;box-shadow:0 8px 32px rgba(0,0,0,0.2)">
-          <img src="${url}" style="max-width:80vw;max-height:72vh;object-fit:contain;border-radius:6px" onerror="this.alt='Failed to load image';this.style.padding='20px'">
-          <div style="display:flex;gap:8px">
-            <button class="action-btn cancelBtn" onclick="document.getElementById('modalRoot').style.display='none';document.getElementById('modalRoot').innerHTML=''">Close</button>
-            <a href="${url}" target="_blank" style="background:#3498db;color:#fff;padding:5px 10px;border-radius:5px;text-decoration:none;font-size:13px">Open in tab</a>
-          </div>
-        </div>`;
+      backdrop.innerHTML=`<div style="background:#fff;border-radius:10px;padding:14px;max-width:90vw;max-height:90vh;display:flex;flex-direction:column;align-items:center;gap:10px;box-shadow:0 8px 32px rgba(0,0,0,0.2)">
+        <img src="${url}" style="max-width:80vw;max-height:72vh;object-fit:contain;border-radius:6px" onerror="this.alt='Failed to load image';this.style.padding='20px'">
+        <div style="display:flex;gap:8px">
+          <button class="action-btn cancelBtn" onclick="document.getElementById('modalRoot').style.display='none';document.getElementById('modalRoot').innerHTML=''">Close</button>
+          <a href="${url}" target="_blank" style="background:#3498db;color:#fff;padding:5px 10px;border-radius:5px;text-decoration:none;font-size:13px">Open in tab</a>
+        </div></div>`;
       root.appendChild(backdrop);
     }
 
     // ── Backup / Restore ──
     document.getElementById("backupBtn").addEventListener("click",async()=>{
-      const ok=await confirmDialog("Export all collections (except admin) to JSON?");
-      if(!ok) return;
+      const ok=await confirmDialog("Export all collections (except admin) to JSON?"); if(!ok) return;
       try{
         const out={};
-        for(const col of collectionsList){
-          if(col==="admin") continue;
-          const snap=await getDocs(collection(db,col)); out[col]=[];
-          snap.forEach(s=>out[col].push({id:s.id,data:s.data()}));
-        }
+        for(const col of collectionsList){ if(col==="admin") continue; const snap=await getDocs(collection(db,col)); out[col]=[]; snap.forEach(s=>out[col].push({id:s.id,data:s.data()})); }
         const blob=new Blob([JSON.stringify(out,null,2)],{type:"application/json"});
         const url=URL.createObjectURL(blob);
         const a=document.createElement("a"); a.href=url; a.download=`firestore-backup-${new Date().toISOString()}.json`; a.click();
@@ -839,29 +674,17 @@
         toast("Backup downloaded.","success");
       }catch(e){ console.error(e); toast("Backup failed.","error"); }
     });
-
     document.getElementById("restoreBtn").addEventListener("click",()=>restoreFileInput.click());
     restoreFileInput.addEventListener("change",async(ev)=>{
       const file=ev.target.files[0]; if(!file) return;
-      const ok=await confirmDialog("This will <strong>DELETE</strong> all non-admin collections and restore from file. Continue?");
-      if(!ok) return;
-      const pwd=prompt("Enter admin password to authorize restore:");
-      if(!pwd){ toast("Restore cancelled.","warn"); return; }
+      const ok=await confirmDialog("This will <strong>DELETE</strong> all non-admin collections and restore from file. Continue?"); if(!ok) return;
+      const pwd=prompt("Enter admin password to authorize restore:"); if(!pwd){ toast("Restore cancelled.","warn"); return; }
       const adminSnap=await getDoc(doc(db,"admin","admin"));
       if(!adminSnap.exists()||adminSnap.data().password!==pwd){ toast("Admin password incorrect. Restore aborted.","error"); return; }
       try{
         const json=JSON.parse(await file.text());
-        for(const col of collectionsList){
-          if(col==="admin") continue;
-          const snap=await getDocs(collection(db,col));
-          for(const d of snap.docs) await deleteDoc(doc(db,col,d.id));
-        }
-        for(const col of Object.keys(json)){
-          if(col==="admin") continue;
-          for(const item of (json[col]||[])){
-            item&&item.id ? await setDoc(doc(db,col,item.id),item.data) : await addDoc(collection(db,col),item.data);
-          }
-        }
+        for(const col of collectionsList){ if(col==="admin") continue; const snap=await getDocs(collection(db,col)); for(const d of snap.docs) await deleteDoc(doc(db,col,d.id)); }
+        for(const col of Object.keys(json)){ if(col==="admin") continue; for(const item of (json[col]||[])){ item&&item.id?await setDoc(doc(db,col,item.id),item.data):await addDoc(collection(db,col),item.data); } }
         toast("Restore complete.","success");
         await appendAdminLog(`RESTORE — data restored from file: ${file.name}`);
         await preloadUsers(); loadCollection(currentCollection);
@@ -870,131 +693,68 @@
 
     // ── Feedback ──
     async function renderFeedback(){
-      sectionTitle.textContent = "Feedback";
-      tableContainer.innerHTML = "<div style='padding:12px;color:#888'>Loading…</div>";
+      sectionTitle.textContent="Feedback";
+      tableContainer.innerHTML="<div style='padding:12px;color:#888'>Loading…</div>";
       try{
-        const snap = await getDocs(collection(db,"Feedback"));
-        tableContainer.innerHTML = "";
-        if(snap.empty){ tableContainer.innerHTML = "<div style='padding:12px'>No feedback.</div>"; return; }
-
-        const container = document.createElement("div");
-
+        const snap=await getDocs(collection(db,"Feedback"));
+        tableContainer.innerHTML="";
+        if(snap.empty){ tableContainer.innerHTML="<div style='padding:12px'>No feedback.</div>"; return; }
+        const container=document.createElement("div");
         snap.forEach(docSnap=>{
-          const d = docSnap.data();
-          const user = cachedUsers.find(u => u.id === d.userId);
-          const userName  = user ? (user.fname || user.name || d.userId) : (d.userId || "Unknown");
-          const userEmail = user ? (user.Email || "—") : "—";
-
-          // timestamp is unix ms integer
-          const dateStr = d.timestamp ? new Date(d.timestamp).toLocaleString() : "—";
-
-          // The large field is a stringified JSON array of log objects
-          // Find which field it is: the one that's a long string starting with "["
-          const logFieldKey = Object.keys(d).find(k => typeof d[k] === "string" && d[k].trim().startsWith("["));
-          let logEntries = [];
-          let deviceInfo = "—";
-          if(logFieldKey){
-            try{
-              logEntries = JSON.parse(d[logFieldKey]);
-              // Extract device/location info from first entry that has a non-"Splash.java" location
-              const deviceEntry = logEntries.find(e => e.location && !e.location.includes("Splash"));
-              if(deviceEntry) deviceInfo = deviceEntry.location;
-              else if(logEntries[0]) deviceInfo = logEntries[0].location || "—";
-            }catch(e){ logEntries = []; }
-          }
-
-          const card = document.createElement("div");
-          card.className = "feedback-card";
-          card.dataset.searchable = [userName, userEmail, d.message||"", d.userId||""].join(" ").toLowerCase();
-
-          card.innerHTML = `
-            <div class="fc-header">
-              <div>
-                <div class="fc-user">${userName}</div>
-                <div class="fc-email">${userEmail}</div>
-              </div>
-              <div class="fc-date">${dateStr}</div>
-            </div>
-            <div class="fc-device">📱 ${deviceInfo}</div>
-            <div class="fc-msg">${d.message || "<em style='color:#aaa'>No message</em>"}</div>`;
-
+          const d=docSnap.data();
+          const user=cachedUsers.find(u=>u.id===d.userId);
+          const userName=user?(user.fname||user.name||d.userId):(d.userId||"Unknown");
+          const userEmail=user?(user.Email||"—"):"—";
+          const dateStr=d.timestamp?new Date(d.timestamp).toLocaleString():"—";
+          const logFieldKey=Object.keys(d).find(k=>typeof d[k]==="string"&&d[k].trim().startsWith("["));
+          let logEntries=[]; let deviceInfo="—";
+          if(logFieldKey){ try{ logEntries=JSON.parse(d[logFieldKey]); const de=logEntries.find(e=>e.location&&!e.location.includes("Splash")); deviceInfo=de?de.location:(logEntries[0]?logEntries[0].location||"—":"—"); }catch(e){ logEntries=[]; } }
+          const card=document.createElement("div"); card.className="feedback-card";
+          card.dataset.searchable=[userName,userEmail,d.message||"",d.userId||""].join(" ").toLowerCase();
+          card.innerHTML=`<div class="fc-header"><div><div class="fc-user">${userName}</div><div class="fc-email">${userEmail}</div></div><div class="fc-date">${dateStr}</div></div><div class="fc-device">📱 ${deviceInfo}</div><div class="fc-msg">${d.message||"<em style='color:#aaa'>No message</em>"}</div>`;
           if(logEntries.length){
-            const logToggle = document.createElement("button");
-            logToggle.className = "log-toggle";
-            logToggle.textContent = `▾ Show ${logEntries.length} activity log entries`;
-            const logBox = document.createElement("div");
-            logBox.className = "log-entries";
-            logEntries.forEach(e=>{
-              const row = document.createElement("div");
-              row.className = "log-entry";
-              const ts = e.timestamp ? new Date(Number(e.timestamp)).toLocaleString() : (e.date||"");
-              row.textContent = `${ts} — ${e.message||""} (${e.location||""})`;
-              logBox.appendChild(row);
-            });
-            let open = false;
-            logToggle.addEventListener("click",()=>{
-              open = !open;
-              logBox.style.display = open ? "block" : "none";
-              logToggle.textContent = open
-                ? `▴ Hide activity log`
-                : `▾ Show ${logEntries.length} activity log entries`;
-            });
-            card.appendChild(logToggle);
-            card.appendChild(logBox);
+            const logToggle=document.createElement("button"); logToggle.className="log-toggle"; logToggle.textContent=`▾ Show ${logEntries.length} activity log entries`;
+            const logBox=document.createElement("div"); logBox.className="log-entries";
+            logEntries.forEach(e=>{ const row=document.createElement("div"); row.className="log-entry"; const ts=e.timestamp?new Date(Number(e.timestamp)).toLocaleString():(e.date||""); row.textContent=`${ts} — ${e.message||""} (${e.location||""})`;  logBox.appendChild(row); });
+            let open=false;
+            logToggle.addEventListener("click",()=>{ open=!open; logBox.style.display=open?"block":"none"; logToggle.textContent=open?"▴ Hide activity log":`▾ Show ${logEntries.length} activity log entries`; });
+            card.appendChild(logToggle); card.appendChild(logBox);
           }
-
           container.appendChild(card);
         });
-
         tableContainer.appendChild(container);
-      }catch(e){ console.error(e); tableContainer.innerHTML = "<div style='padding:12px;color:#e74c3c'>Error loading feedback.</div>"; }
+      }catch(e){ console.error(e); tableContainer.innerHTML="<div style='padding:12px;color:#e74c3c'>Error loading feedback.</div>"; }
     }
 
     // ── Admin Log ──
     async function renderAdminLog(){
-      sectionTitle.textContent = "Admin Log";
-      tableContainer.innerHTML = "<div style='padding:12px;color:#888'>Loading…</div>";
+      sectionTitle.textContent="Admin Log";
+      tableContainer.innerHTML="<div style='padding:12px;color:#888'>Loading…</div>";
       try{
-        const snap = await getDoc(doc(db,"admin","admin"));
-        tableContainer.innerHTML = "";
-        if(!snap.exists()){ tableContainer.innerHTML = "<div style='padding:12px;color:#e74c3c'>Admin doc not found.</div>"; return; }
-        const raw = (snap.data().user_log || "").trim();
-
-        const header = document.createElement("div");
-        header.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:10px";
-        header.innerHTML = `<span style="font-weight:600;color:var(--primary)">Activity Log</span>`;
-        const clearBtn = document.createElement("button");
-        clearBtn.className = "action-btn deleteBtn"; clearBtn.textContent = "Clear Log";
-        clearBtn.style.fontSize = "12px";
-        clearBtn.addEventListener("click", async ()=>{
-          const ok = await confirmDialog("Clear the entire admin log? This cannot be undone.");
-          if(!ok) return;
-          await updateDoc(doc(db,"admin","admin"),{ user_log: "" });
-          toast("Admin log cleared.","success"); renderAdminLog();
+        const snap=await getDoc(doc(db,"admin","admin"));
+        tableContainer.innerHTML="";
+        if(!snap.exists()){ tableContainer.innerHTML="<div style='padding:12px;color:#e74c3c'>Admin doc not found.</div>"; return; }
+        const raw=(snap.data().user_log||"").trim();
+        const header=document.createElement("div"); header.style.cssText="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px";
+        header.innerHTML=`<span style="font-weight:600;color:var(--primary)">Activity Log</span>`;
+        const clearBtn=document.createElement("button"); clearBtn.className="action-btn deleteBtn"; clearBtn.textContent="Clear Log"; clearBtn.style.fontSize="12px";
+        clearBtn.addEventListener("click",async()=>{
+          const ok=await confirmDialog("Clear the entire admin log? This cannot be undone."); if(!ok) return;
+          await updateDoc(doc(db,"admin","admin"),{user_log:""}); toast("Admin log cleared.","success"); renderAdminLog();
         });
-        header.appendChild(clearBtn);
-        tableContainer.appendChild(header);
-
-        if(!raw){ tableContainer.innerHTML += "<div class='admin-log-empty'>No log entries yet.</div>"; return; }
-
-        const box = document.createElement("div");
-        box.className = "admin-log-box";
-
-        // Render lines with color coding by action type
-        const lines = raw.split("\n").filter(Boolean).reverse(); // newest first
-        lines.forEach(line=>{
-          const span = document.createElement("div");
-          span.style.padding = "2px 0";
-          span.style.borderBottom = "1px solid #f0f0f0";
-          if(line.includes("LOGIN"))   span.style.color = "#27ae60";
-          else if(line.includes("LOGOUT"))  span.style.color = "#e67e22";
-          else if(line.includes("BACKUP"))  span.style.color = "#3498db";
-          else if(line.includes("RESTORE")) span.style.color = "#9b59b6";
-          span.textContent = line;
-          box.appendChild(span);
+        header.appendChild(clearBtn); tableContainer.appendChild(header);
+        if(!raw){ tableContainer.innerHTML+="<div class='admin-log-empty'>No log entries yet.</div>"; return; }
+        const box=document.createElement("div"); box.className="admin-log-box";
+        raw.split("\n").filter(Boolean).reverse().forEach(line=>{
+          const span=document.createElement("div"); span.style.cssText="padding:2px 0;border-bottom:1px solid #f0f0f0";
+          if(line.includes("LOGIN"))        span.style.color="#27ae60";
+          else if(line.includes("LOGOUT"))  span.style.color="#e67e22";
+          else if(line.includes("BACKUP"))  span.style.color="#3498db";
+          else if(line.includes("RESTORE")) span.style.color="#9b59b6";
+          span.textContent=line; box.appendChild(span);
         });
         tableContainer.appendChild(box);
-      }catch(e){ console.error(e); tableContainer.innerHTML = "<div style='padding:12px;color:#e74c3c'>Error loading admin log.</div>"; }
+      }catch(e){ console.error(e); tableContainer.innerHTML="<div style='padding:12px;color:#e74c3c'>Error loading admin log.</div>"; }
     }
 
     // ── Helpers ──
@@ -1014,6 +774,12 @@
     }
     function closeModal(){ const r=document.getElementById("modalRoot"); r.style.display="none"; r.innerHTML=""; }
 
-    (async()=>{ try{ await preloadUsers(); await preloadGroups(); }catch(e){} })();
+    // ── Init ──
+    (async()=>{
+      await preloadUsers();
+      await preloadGroups();
+      loadCollection("users");
+    })();
   </script>
-</body></html>
+</body>
+</html>
