@@ -88,6 +88,24 @@
     .bottom-panel.collapsed{left:72px}
     .small{font-size:12px;color:#888}
 
+    /* ── Feedback cards ── */
+    .feedback-card{background:#fff;border-radius:8px;padding:14px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,0.05)}
+    .feedback-card .fc-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px}
+    .feedback-card .fc-user{font-weight:600;font-size:14px}
+    .feedback-card .fc-email{font-size:12px;color:#888;margin-top:2px}
+    .feedback-card .fc-date{font-size:12px;color:#aaa;white-space:nowrap;margin-left:10px}
+    .feedback-card .fc-msg{font-size:13px;color:#333;margin:6px 0;padding:8px 10px;background:#f5f6f8;border-radius:6px;line-height:1.5}
+    .feedback-card .fc-device{font-size:11px;color:#aaa;margin-bottom:4px}
+    .log-toggle{background:none;border:none;color:#3498db;font-size:12px;padding:0;cursor:pointer;margin-top:4px}
+    .log-entries{margin-top:6px;border-left:3px solid #e0e0e0;padding-left:10px;display:none}
+    .log-entry{font-size:11px;color:#666;padding:2px 0;border-bottom:1px solid #f0f0f0}
+    /* ── Admin log ── */
+    .admin-log-box{background:#fff;border-radius:8px;padding:16px;box-shadow:0 2px 8px rgba(0,0,0,0.05);font-family:monospace;font-size:12px;white-space:pre-wrap;color:#333;max-height:70vh;overflow-y:auto;line-height:1.6}
+    .admin-log-box .log-login{color:#27ae60}
+    .admin-log-box .log-logout{color:#e67e22}
+    .admin-log-box .log-backup{color:#3498db}
+    .admin-log-box .log-restore{color:#9b59b6}
+    .admin-log-empty{color:#aaa;padding:12px;font-style:italic}
     /* ── Modal ── */
     .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:150}
     .modal{background:#fff;padding:20px;border-radius:10px;width:420px;box-shadow:0 8px 32px rgba(0,0,0,0.15)}
@@ -125,6 +143,8 @@
       <button class="nav-btn" data-collection="repairshops"><span class="nav-icon">🔧</span><span class="nav-label">Repairshops</span></button>
       <button class="nav-btn" data-collection="ShopApplication"><span class="nav-icon">📋</span><span class="nav-label">Shop Applications</span></button>
       <button class="nav-btn" data-collection="pois_Req"><span class="nav-icon">📍</span><span class="nav-label">POI Requests</span></button>
+      <button class="nav-btn" data-view="feedback"><span class="nav-icon">💬</span><span class="nav-label">Feedback</span></button>
+      <button class="nav-btn" data-view="adminlog"><span class="nav-icon">📜</span><span class="nav-label">Admin Log</span></button>
       <div class="sidebar-spacer"></div>
       <button class="nav-btn logout" id="logoutBtn"><span class="nav-icon">🚪</span><span class="nav-label">Logout</span></button>
     </aside>
@@ -181,6 +201,7 @@
 
     let currentCollection = "users";
     let cachedUsers = [];
+    let cachedGroups = []; // { id, name }
     const collectionsList = ["users","groups","repairshops","ShopApplication","pois_Req","pois","admin"];
 
     // ── Toast system (replaces alert) ──
@@ -266,6 +287,8 @@
         if(u === data.username && p === data.password){
           hide(loginView); show(dashboard);
           await preloadUsers();
+          await preloadGroups();
+          await appendAdminLog(`LOGIN — username: ${u}`);
           loadCollection("users");
         } else {
           toast("Invalid username or password.","error");
@@ -273,7 +296,8 @@
       }catch(e){ console.error(e); toast("Login error. See console.","error"); }
     });
 
-    document.getElementById("logoutBtn").addEventListener("click", ()=>{
+    document.getElementById("logoutBtn").addEventListener("click", async ()=>{
+      await appendAdminLog("LOGOUT");
       show(loginView); hide(dashboard);
       document.getElementById("loginUsername").value="";
       document.getElementById("loginPassword").value="";
@@ -317,12 +341,36 @@
       });
     });
 
+    // ── Admin log: appends a line to admin/admin.user_log ──
+    async function appendAdminLog(action){
+      try{
+        const adminRef = doc(db,"admin","admin");
+        const snap = await getDoc(adminRef);
+        if(!snap.exists()) return;
+        const current = snap.data().user_log || "";
+        const line = `[${new Date().toISOString()}] ${action}\n`;
+        await updateDoc(adminRef, { user_log: current + line });
+      }catch(e){ console.error("appendAdminLog failed",e); }
+    }
+
     async function preloadUsers(){
       try{
         const snap = await getDocs(collection(db,"users"));
         cachedUsers = [];
         snap.forEach(s => cachedUsers.push({ id: s.id, ...s.data() }));
       }catch(e){ console.error("preloadUsers",e); cachedUsers=[]; }
+    }
+
+    async function preloadGroups(){
+      try{
+        const snap = await getDocs(collection(db,"groups"));
+        cachedGroups = [];
+        snap.forEach(s => {
+          const g = s.data();
+          const name = (g.group&&g.group.name) ? g.group.name : (g.name||g.fname||s.id);
+          cachedGroups.push({ id: s.id, name });
+        });
+      }catch(e){ console.error("preloadGroups",e); cachedGroups=[]; }
     }
 
     document.querySelectorAll(".sidebar .nav-btn[data-collection]").forEach(btn=>{
@@ -333,9 +381,19 @@
       });
     });
 
+    document.querySelectorAll(".sidebar .nav-btn[data-view]").forEach(btn=>{
+      btn.addEventListener("click", ()=>{
+        document.querySelectorAll(".sidebar .nav-btn").forEach(b=>b.classList.remove("active"));
+        btn.classList.add("active");
+        const view = btn.getAttribute("data-view");
+        if(view === "feedback") renderFeedback();
+        if(view === "adminlog") renderAdminLog();
+      });
+    });
+
     searchInput.addEventListener("input", ()=>{
       const q = searchInput.value.trim().toLowerCase();
-      // covers both table <tr data-searchable> and group .group-card[data-searchable]
+      // covers table <tr>, group .group-card, and feedback .feedback-card — all use data-searchable
       tableContainer.querySelectorAll("[data-searchable]").forEach(el=>{
         el.style.display = (!q || el.dataset.searchable.toLowerCase().includes(q)) ? "" : "none";
       });
@@ -383,6 +441,20 @@
             const btn=document.createElement("button"); btn.className="action-btn viewBtn"; btn.textContent="View";
             btn.addEventListener("click",()=>openImageModal(val));
             td.appendChild(btn); tr.appendChild(td); searchable+=" view "; return;
+          }
+          // ── Resolve groups field to human-readable name(s) ──
+          if(h === "groups" && currentCollection === "users"){
+            const td = document.createElement("td");
+            // groups is a string (single ID) or array of IDs
+            const ids = Array.isArray(val) ? val : (val ? [val] : []);
+            const names = ids.map(id => {
+              const g = cachedGroups.find(x => x.id === id);
+              return g ? g.name : id; // fallback to raw ID if group not found
+            });
+            td.textContent = names.join(", ") || "—";
+            td.contentEditable = "false"; // group membership isn't edited here
+            td.title = ids.join(", "); // raw ID(s) visible on hover
+            tr.appendChild(td); searchable += " " + names.join(" ") + " " + ids.join(" "); return;
           }
           if(typeof val === "object" && Array.isArray(val)) val = val.join(", ");
           const strVal = val ?? "";
@@ -762,7 +834,9 @@
         const blob=new Blob([JSON.stringify(out,null,2)],{type:"application/json"});
         const url=URL.createObjectURL(blob);
         const a=document.createElement("a"); a.href=url; a.download=`firestore-backup-${new Date().toISOString()}.json`; a.click();
-        URL.revokeObjectURL(url); toast("Backup downloaded.","success");
+        URL.revokeObjectURL(url);
+        await appendAdminLog("BACKUP — full export downloaded");
+        toast("Backup downloaded.","success");
       }catch(e){ console.error(e); toast("Backup failed.","error"); }
     });
 
@@ -788,9 +862,140 @@
             item&&item.id ? await setDoc(doc(db,col,item.id),item.data) : await addDoc(collection(db,col),item.data);
           }
         }
-        toast("Restore complete.","success"); await preloadUsers(); loadCollection(currentCollection);
+        toast("Restore complete.","success");
+        await appendAdminLog(`RESTORE — data restored from file: ${file.name}`);
+        await preloadUsers(); loadCollection(currentCollection);
       }catch(e){ console.error(e); toast("Restore failed.","error"); }
     });
+
+    // ── Feedback ──
+    async function renderFeedback(){
+      sectionTitle.textContent = "Feedback";
+      tableContainer.innerHTML = "<div style='padding:12px;color:#888'>Loading…</div>";
+      try{
+        const snap = await getDocs(collection(db,"Feedback"));
+        tableContainer.innerHTML = "";
+        if(snap.empty){ tableContainer.innerHTML = "<div style='padding:12px'>No feedback.</div>"; return; }
+
+        const container = document.createElement("div");
+
+        snap.forEach(docSnap=>{
+          const d = docSnap.data();
+          const user = cachedUsers.find(u => u.id === d.userId);
+          const userName  = user ? (user.fname || user.name || d.userId) : (d.userId || "Unknown");
+          const userEmail = user ? (user.Email || "—") : "—";
+
+          // timestamp is unix ms integer
+          const dateStr = d.timestamp ? new Date(d.timestamp).toLocaleString() : "—";
+
+          // The large field is a stringified JSON array of log objects
+          // Find which field it is: the one that's a long string starting with "["
+          const logFieldKey = Object.keys(d).find(k => typeof d[k] === "string" && d[k].trim().startsWith("["));
+          let logEntries = [];
+          let deviceInfo = "—";
+          if(logFieldKey){
+            try{
+              logEntries = JSON.parse(d[logFieldKey]);
+              // Extract device/location info from first entry that has a non-"Splash.java" location
+              const deviceEntry = logEntries.find(e => e.location && !e.location.includes("Splash"));
+              if(deviceEntry) deviceInfo = deviceEntry.location;
+              else if(logEntries[0]) deviceInfo = logEntries[0].location || "—";
+            }catch(e){ logEntries = []; }
+          }
+
+          const card = document.createElement("div");
+          card.className = "feedback-card";
+          card.dataset.searchable = [userName, userEmail, d.message||"", d.userId||""].join(" ").toLowerCase();
+
+          card.innerHTML = `
+            <div class="fc-header">
+              <div>
+                <div class="fc-user">${userName}</div>
+                <div class="fc-email">${userEmail}</div>
+              </div>
+              <div class="fc-date">${dateStr}</div>
+            </div>
+            <div class="fc-device">📱 ${deviceInfo}</div>
+            <div class="fc-msg">${d.message || "<em style='color:#aaa'>No message</em>"}</div>`;
+
+          if(logEntries.length){
+            const logToggle = document.createElement("button");
+            logToggle.className = "log-toggle";
+            logToggle.textContent = `▾ Show ${logEntries.length} activity log entries`;
+            const logBox = document.createElement("div");
+            logBox.className = "log-entries";
+            logEntries.forEach(e=>{
+              const row = document.createElement("div");
+              row.className = "log-entry";
+              const ts = e.timestamp ? new Date(Number(e.timestamp)).toLocaleString() : (e.date||"");
+              row.textContent = `${ts} — ${e.message||""} (${e.location||""})`;
+              logBox.appendChild(row);
+            });
+            let open = false;
+            logToggle.addEventListener("click",()=>{
+              open = !open;
+              logBox.style.display = open ? "block" : "none";
+              logToggle.textContent = open
+                ? `▴ Hide activity log`
+                : `▾ Show ${logEntries.length} activity log entries`;
+            });
+            card.appendChild(logToggle);
+            card.appendChild(logBox);
+          }
+
+          container.appendChild(card);
+        });
+
+        tableContainer.appendChild(container);
+      }catch(e){ console.error(e); tableContainer.innerHTML = "<div style='padding:12px;color:#e74c3c'>Error loading feedback.</div>"; }
+    }
+
+    // ── Admin Log ──
+    async function renderAdminLog(){
+      sectionTitle.textContent = "Admin Log";
+      tableContainer.innerHTML = "<div style='padding:12px;color:#888'>Loading…</div>";
+      try{
+        const snap = await getDoc(doc(db,"admin","admin"));
+        tableContainer.innerHTML = "";
+        if(!snap.exists()){ tableContainer.innerHTML = "<div style='padding:12px;color:#e74c3c'>Admin doc not found.</div>"; return; }
+        const raw = (snap.data().user_log || "").trim();
+
+        const header = document.createElement("div");
+        header.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:10px";
+        header.innerHTML = `<span style="font-weight:600;color:var(--primary)">Activity Log</span>`;
+        const clearBtn = document.createElement("button");
+        clearBtn.className = "action-btn deleteBtn"; clearBtn.textContent = "Clear Log";
+        clearBtn.style.fontSize = "12px";
+        clearBtn.addEventListener("click", async ()=>{
+          const ok = await confirmDialog("Clear the entire admin log? This cannot be undone.");
+          if(!ok) return;
+          await updateDoc(doc(db,"admin","admin"),{ user_log: "" });
+          toast("Admin log cleared.","success"); renderAdminLog();
+        });
+        header.appendChild(clearBtn);
+        tableContainer.appendChild(header);
+
+        if(!raw){ tableContainer.innerHTML += "<div class='admin-log-empty'>No log entries yet.</div>"; return; }
+
+        const box = document.createElement("div");
+        box.className = "admin-log-box";
+
+        // Render lines with color coding by action type
+        const lines = raw.split("\n").filter(Boolean).reverse(); // newest first
+        lines.forEach(line=>{
+          const span = document.createElement("div");
+          span.style.padding = "2px 0";
+          span.style.borderBottom = "1px solid #f0f0f0";
+          if(line.includes("LOGIN"))   span.style.color = "#27ae60";
+          else if(line.includes("LOGOUT"))  span.style.color = "#e67e22";
+          else if(line.includes("BACKUP"))  span.style.color = "#3498db";
+          else if(line.includes("RESTORE")) span.style.color = "#9b59b6";
+          span.textContent = line;
+          box.appendChild(span);
+        });
+        tableContainer.appendChild(box);
+      }catch(e){ console.error(e); tableContainer.innerHTML = "<div style='padding:12px;color:#e74c3c'>Error loading admin log.</div>"; }
+    }
 
     // ── Helpers ──
     function capitalize(s){ return s&&s.charAt(0).toUpperCase()+s.slice(1) }
@@ -809,6 +1014,6 @@
     }
     function closeModal(){ const r=document.getElementById("modalRoot"); r.style.display="none"; r.innerHTML=""; }
 
-    (async()=>{ try{ await preloadUsers(); }catch(e){} })();
+    (async()=>{ try{ await preloadUsers(); await preloadGroups(); }catch(e){} })();
   </script>
 </body></html>
