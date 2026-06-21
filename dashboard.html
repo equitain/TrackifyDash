@@ -163,6 +163,7 @@
     import {
       getFirestore, collection, getDocs, doc, getDoc, updateDoc, deleteDoc, addDoc, setDoc, deleteField
     } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js";
+    import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAqWEjPKI1mHEnw2zmClSblgTTGI1GY-Ao",
@@ -174,6 +175,7 @@
     };
     const app = initializeApp(firebaseConfig);
     const db  = getFirestore(app);
+    const auth = getAuth(app);
 
     const sectionTitle    = document.getElementById("sectionTitle");
     const tableContainer  = document.getElementById("tableContainer");
@@ -774,12 +776,17 @@
     }
     function closeModal(){ const r=document.getElementById("modalRoot"); r.style.display="none"; r.innerHTML=""; }
 
-    // ── Init ──
-    (async()=>{
+    // ── Init: wait for Firebase Auth state before any Firestore call ──
+    onAuthStateChanged(auth, async (user)=>{
+      if(!user){
+        sessionStorage.removeItem("trackifyAdmin");
+        window.location.replace("login.html");
+        return;
+      }
       await preloadUsers();
       await preloadGroups();
       loadCollection("users");
-    })();
+    });
   </script>
 </body>
 </html>
