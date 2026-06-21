@@ -37,6 +37,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js";
     import { getFirestore, doc, getDoc, updateDoc } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js";
+    import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAqWEjPKI1mHEnw2zmClSblgTTGI1GY-Ao",
@@ -48,6 +49,7 @@
     };
     const app = initializeApp(firebaseConfig);
     const db  = getFirestore(app);
+    const auth = getAuth(app);
 
     // Already logged in → skip straight to dashboard
     if(sessionStorage.getItem("trackifyAdmin") === "true"){
@@ -79,6 +81,7 @@
       const btn = document.getElementById("loginBtn");
       btn.disabled = true; btn.textContent = "Logging in…";
       try{
+        await signInAnonymously(auth);
         const snap = await getDoc(doc(db,"admin","admin"));
         if(!snap.exists()){ toast("Admin doc missing.","error"); btn.disabled=false; btn.textContent="Login"; return; }
         const data = snap.data();
